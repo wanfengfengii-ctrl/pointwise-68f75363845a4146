@@ -5,6 +5,7 @@ from admission.receipts import AdmissionReceipt
 from departure.ledger import DepartureLedger
 from departure.receipts import DepartureReceipt
 from session.storage import PortDatabases, StoreUnavailable
+from turnback.departure_ledger import TurnbackDepartureLedger
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,7 @@ def read_session_evidence(
             departures = DepartureLedger(connection).list_exits(session_id)
         with databases.open_entry() as connection:
             admissions = AdmissionLedger(connection).list_issues(session_id)
+            turnback_departures = TurnbackDepartureLedger(connection).list_departures(session_id)
     except StoreUnavailable as error:
         return EvidenceUnavailable(session_id, error.side)
-    return SessionEvidence(session_id, admissions, departures)
+    return SessionEvidence(session_id, admissions, departures + turnback_departures)

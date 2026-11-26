@@ -3,6 +3,7 @@ from departure.receipts import DepartureReceipt, build_departure_receipt, resolv
 from departure.stamping import stamp_departure
 from departure.validation import DepartureConflict, validate_departure
 from session.storage import PortDatabases, write_transaction
+from turnback.grant_ledger import TurnbackGrantLedger
 
 
 def register_departure(
@@ -19,6 +20,10 @@ def register_departure(
             ticket = validate_departure(proof, key, session_id, gate)
             if ledger.find_exit(session_id, ticket.ticket_id) is not None:
                 raise DepartureConflict('ticket_already_departed')
+            if TurnbackGrantLedger(connection).find_ticket(session_id, ticket.ticket_id) is not None:
+                # Turnback was granted first; the designated exit must refuse
+                # this ticket's first normal departure.
+                raise DepartureConflict('turnback_permit_granted')
             sequence = ledger.next_sequence(session_id)
             stamp = stamp_departure(ticket, gate, sequence)
             receipt = build_departure_receipt(request_id, stamp, proof)

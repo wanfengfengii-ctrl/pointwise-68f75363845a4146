@@ -20,6 +20,11 @@ from session.configuration import InvalidConfiguration, is_identifier
 from session.lifecycle import SessionNotFound, initialize_sessions
 from session.opening import SessionConflict, open_session
 from session.storage import PortDatabases, StoreUnavailable, initialize_databases
+from turnback.conflicts import TurnbackConflict
+from turnback.departure_ledger import initialize_turnback_departures
+from turnback.grant_ledger import initialize_turnback_grants
+from turnback.granting import grant_turnback
+from turnback.returning import register_turnback_departure
 
 
 MAX_BODY_BYTES = 16_384
@@ -47,8 +52,13 @@ def build_service(databases: PortDatabases, key: bytes) -> CorridorService:
         raise ValueError('ticket key must contain at least 32 bytes')
     initialize_databases(
         databases,
-        entry_initializers=(initialize_sessions, initialize_admissions, initialize_reports),
-        exit_initializers=(initialize_departures,),
+        entry_initializers=(
+            initialize_sessions,
+            initialize_admissions,
+            initialize_reports,
+            initialize_turnback_departures,
+        ),
+        exit_initializers=(initialize_departures, initialize_turnback_grants),
     )
     return CorridorService(databases, key)
 
@@ -64,6 +74,18 @@ def _action_body(body: dict, additional_field: str) -> dict:
         if not isinstance(value, str) or len(value) > 128 or not value.strip() or not value.isprintable():
             raise InvalidRequest('invalid_visitor_id')
     elif not isinstance(value, str) or len(value) > 4096:
+        raise InvalidRequest('invalid_proof_field')
+    return body
+
+
+def _grant_body(body: dict) -> dict:
+    identifiers = ('session_id', 'request_id')
+    if body.keys() != {*identifiers, 'proof'}:
+        raise InvalidRequest('unexpected_turnback_fields')
+    if any(not is_identifier(body[name]) for name in identifiers):
+        raise InvalidRequest('invalid_turnback_identifier')
+    proof = body['proof']
+    if not isinstance(proof, str) or len(proof) > 4096:
         raise InvalidRequest('invalid_proof_field')
     return body
 
@@ -92,6 +114,14 @@ def dispatch_request(
         if method == 'POST' and path == '/departures':
             fields = _action_body(payload, 'proof')
             return 200, register_departure(databases, service.ticket_key, **fields).as_dict()
+        if method == 'POST' and path == '/turnbacks':
+            fields = _grant_body(payload)
+            return 200, grant_turnback(databases, service.ticket_key, **fields).as_dict()
+        if method == 'POST' and path == '/turnback-departures':
+            fields = _action_body(payload, 'permit')
+            return 200, register_turnback_departure(
+                databases, service.ticket_key, **fields,
+            ).as_dict()
 
         parts = path.split('/')
         if len(parts) != 4 or parts[:2] != ['', 'sessions']:
@@ -120,7 +150,7 @@ def dispatch_request(
         return 404, {'error': 'route_not_found'}
     except (InvalidConfiguration, InvalidRequest) as error:
         return 400, {'error': str(error)}
-    except (SessionConflict, AdmissionConflict, DepartureConflict) as error:
+    except (SessionConflict, AdmissionConflict, DepartureConflict, TurnbackConflict) as error:
         return 409, {'error': str(error)}
     except SessionNotFound:
         return 404, {'error': 'session_not_found'}

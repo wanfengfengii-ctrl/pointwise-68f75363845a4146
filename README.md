@@ -31,6 +31,10 @@ POST 请求使用 JSON，闭场可提交空对象或空请求体。场号、口�
 
 核对先取实际离廊，再取实际放行，按场号与通行号配对。`paired` 逐单给出通行号及两端整数序次，`pending` 列出尚欠实离的通行号。齐读有欠件时 `status` 为 `outstanding`，齐读全结时为 `ready`。两列表按入口数值序次排列。暂时缺证返回 `awaiting_evidence`，此时响应没有配对或欠件列表。闭场在取证前持久停止新首办，等待期间原号仍可复领，出口仍可凭原单离廊。闭场摘要含 `session_id`、`passage_count`、`lines`。每行附场内通行号、访客、起止口、两端序次和两端原回执，按入口数值序次排列。空场摘要计 0 单。
 
+## 单票折返
+
+已入廊且未登记实离的原单可申请一次折返，约定详见 `TURNBACK.md`。`POST /turnbacks` 收 `session_id`、`request_id` 和原放行 `proof`，返回 `request_id`、`ticket_id` 与签名 `permit`；许可及折返申请号空间记在出口侧库，与西口离廊在同一事务内互斥。`POST /turnback-departures` 收 `session_id`、实际办理 `gate`、`request_id` 和 `permit`，返回沿用离廊结构的 `request_id` 与 `departure`，该实离及另一请求号空间记在入口侧库，因此出口侧库不可用时仍可在原入口首办和复领。每个口按场从 1 独立分配实际离廊序次；核对同时读取两库的实离，折返行的 `exit` 为实际口（原入口）。原放行 `proof` 不能充当 `permit`。演练入口为 `python3 -B -m examples.turnback_drill fixture|verify|demo`，运行清单的 `verify`、`demo` 经 `runtime_tasks.py` 依次保留原回归/工作日样例并接入折返核验/演示。
+
 ## 工作日样例
 
 `examples/workday.json` 记录值班台的开场请求、入口岗放甲和丙的请求、出口岗的办理顺序及空场配置。演示用实际签发的凭据补齐离廊请求。

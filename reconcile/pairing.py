@@ -19,16 +19,20 @@ class Reconciliation:
 
 
 def pair_by_ticket(evidence: SessionEvidence) -> Reconciliation:
-    departures = {
-        (receipt.stamp.session_id, receipt.stamp.ticket_id): receipt
-        for receipt in evidence.departures
-    }
+    # Actual departures come from both port stores.  Valid flows claim a ticket
+    # at most once; setdefault keeps merging deterministic if both stores hold
+    # a row for the same passage.
+    departures = {}
+    for receipt in evidence.departures:
+        key = (receipt.stamp.session_id, receipt.stamp.ticket_id)
+        departures.setdefault(key, receipt)
     paired = []
     pending = []
     for admission in sorted(evidence.admissions, key=lambda receipt: receipt.ticket.entry_sequence):
         ticket = admission.ticket
         departure = departures.get((evidence.session_id, ticket.ticket_id))
-        if departure is None or departure.stamp.exit != ticket.exit:
+        eligible_gates = {ticket.exit, ticket.entrance}
+        if departure is None or departure.stamp.exit not in eligible_gates:
             pending.append(ticket.ticket_id)
         else:
             paired.append(PairedVisit(admission, departure))
